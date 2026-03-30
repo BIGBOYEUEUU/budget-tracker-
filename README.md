@@ -75,3 +75,4 @@ service cloud.firestore {
 - ✅ M-PESA SMS paste & auto-parse
 - ✅ Monthly budgets per category
 - ✅ Full transaction history with category filters
+# budget-tracker-
