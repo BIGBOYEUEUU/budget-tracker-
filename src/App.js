@@ -29,21 +29,27 @@ const todayStr = () => new Date().toISOString().split("T")[0];
 
 // ── SMS PARSER ─────────────────────────────────────────────────
 const parseMpesaDate = (s) => { const m=s.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if(!m) return todayStr(); const[,d,mo,y]=m; return `${y.length===2?`20${y}`:y}-${mo.padStart(2,"0")}-${d.padStart(2,"0")}`; };
-const parseAmount    = (s) => { const m=s.match(/KES\s*([\d,]+\.?\d*)/i); return m?parseFloat(m[1].replace(/,/g,"")):null; };
-const guessCategory  = (d) => { d=d.toLowerCase(); if(d.match(/playtomic|gym|sport|fitness|padel/)) return "sport"; if(d.match(/spotify|netflix|apple|tradingview|google|youtube|dstv/)) return "subscriptions"; if(d.match(/uber|bolt|taxi|fuel|petrol/)) return "transport"; if(d.match(/java|kfc|pizza|naivas|carrefour|restaurant|cafe|food/)) return "food"; if(d.match(/jumia|kilimall|mall|shop/)) return "shopping"; return "mpesa"; };
-const parseSmsBlock  = (text) => {
+
+// FIX 1: support both "Ksh" and "KES" formats from Safaricom
+const parseAmount = (s) => { const m=s.match(/Ks[he]?\s*([\d,]+\.?\d*)/i); return m?parseFloat(m[1].replace(/,/g,"")):null; };
+
+const guessCategory = (d) => { d=d.toLowerCase(); if(d.match(/playtomic|gym|sport|fitness|padel/)) return "sport"; if(d.match(/spotify|netflix|apple|tradingview|google|youtube|dstv/)) return "subscriptions"; if(d.match(/uber|bolt|taxi|fuel|petrol/)) return "transport"; if(d.match(/java|kfc|pizza|naivas|carrefour|restaurant|cafe|food|olive|fig/)) return "food"; if(d.match(/jumia|kilimall|mall|shop/)) return "shopping"; return "mpesa"; };
+
+const parseSmsBlock = (text) => {
   text=text.trim(); if(!text) return null;
   const amount=parseAmount(text); if(!amount) return null;
   const dateStr=(()=>{const m=text.match(/on\s+(\d{1,2}\/\d{1,2}\/\d{2,4})/i);return m?parseMpesaDate(m[1]):todayStr();})();
   if(/received from/i.test(text)){const w=text.match(/received from\s+([A-Z][A-Z\s]+?)(?:\s+\d{10,}|\s+on\s)/i);return{amount,date:dateStr,type:"income",category:"income",desc:`Received from ${w?w[1].trim():"M-PESA"}`};}
   if(/sent to/i.test(text)){const w=text.match(/sent to\s+([A-Z][A-Z\s]+?)(?:\s+\d{10,}|\s+on\s)/i);const desc=w?`Sent to ${w[1].trim()}`:"M-PESA Send";return{amount,date:dateStr,type:"expense",category:guessCategory(desc),desc};}
-  if(/paid to/i.test(text)){const w=text.match(/paid to\s+([A-Z0-9][A-Z0-9\s\-&]+?)(?:\.|Account|\s+on\s)/i);const m=w?w[1].trim():"M-PESA Payment";return{amount,date:dateStr,type:"expense",category:guessCategory(m),desc:`Paid to ${m}`};}
-  if(/withdrawn/i.test(text))        return{amount,date:dateStr,type:"expense",category:"mpesa",        desc:"M-PESA Withdrawal"};
-  if(/airtime/i.test(text))          return{amount,date:dateStr,type:"expense",category:"subscriptions",desc:"Airtime Purchase"};
-  if(/fuliza|loan|advance/i.test(text)) return{amount,date:dateStr,type:"income",category:"transfers",  desc:"Fuliza / Loan"};
-  if(/confirmed/i.test(text))        return{amount,date:dateStr,type:"expense",category:"mpesa",        desc:"M-PESA Transaction"};
+  // FIX 2: merchant regex now splits on ". on" to handle names like "THE FIG & OLIVE 1-CAFE. on"
+  if(/paid to/i.test(text)){const w=text.match(/paid to\s+([A-Z0-9][A-Z0-9\s\-&.,]+?)\.\s+on\s/i);const m=w?w[1].trim():"M-PESA Payment";return{amount,date:dateStr,type:"expense",category:guessCategory(m),desc:`Paid to ${m}`};}
+  if(/withdrawn/i.test(text))           return{amount,date:dateStr,type:"expense",category:"mpesa",        desc:"M-PESA Withdrawal"};
+  if(/airtime/i.test(text))             return{amount,date:dateStr,type:"expense",category:"subscriptions",desc:"Airtime Purchase"};
+  if(/fuliza|loan|advance/i.test(text)) return{amount,date:dateStr,type:"income", category:"transfers",   desc:"Fuliza / Loan"};
+  if(/confirmed/i.test(text))           return{amount,date:dateStr,type:"expense",category:"mpesa",        desc:"M-PESA Transaction"};
   return null;
 };
+
 const parseSmsText = (raw) => {
   const blocks=raw.split(/(?=\b[A-Z0-9]{8,12}\s+Confirmed)/i).filter(Boolean);
   if(blocks.length<=1){const g=raw.split(/\n{2,}/);return(g.length>1?g:[raw]).map(parseSmsBlock).filter(Boolean);}
@@ -306,8 +312,6 @@ export default function App() {
             <>
               <div style={{fontFamily:"'Syne',sans-serif",fontSize:24,fontWeight:800,marginBottom:4}}>Monthly Summary</div>
               <div style={{fontSize:13,color:"#64748B",fontWeight:500,marginBottom:20}}>Last 6 months — tap any row to drill in</div>
-
-              {/* Bar chart */}
               <div className="card" style={{padding:"20px",marginBottom:16}}>
                 <div style={{fontSize:11,fontWeight:700,color:"#94A3B8",letterSpacing:"0.1em",textTransform:"uppercase",marginBottom:16}}>Spend Comparison</div>
                 <div style={{display:"flex",alignItems:"flex-end",gap:8,height:110}}>
@@ -326,8 +330,6 @@ export default function App() {
                   })}
                 </div>
               </div>
-
-              {/* Month list */}
               <div className="card" style={{overflow:"hidden",marginBottom:16}}>
                 {monthSummaries.map((m,i)=>{
                   const prev=monthSummaries[i+1];
@@ -354,7 +356,6 @@ export default function App() {
               </div>
             </>
           ):(
-            /* DRILL DOWN */
             <>
               <div style={{display:"flex",alignItems:"center",gap:12,marginBottom:20}}>
                 <button onClick={()=>setSelectedMonth(null)} style={{background:BLUE_LIGHT,border:"none",borderRadius:10,padding:"8px 14px",cursor:"pointer",color:BLUE,fontWeight:700,fontSize:13,fontFamily:"inherit"}}>← Back</button>
@@ -362,9 +363,9 @@ export default function App() {
               </div>
               <div style={{display:"flex",gap:10,marginBottom:16}}>
                 {[
-                  {label:"Spent",  val:`KES ${fmt(drillMonth?.spend||0)}`,                                      color:"#F72585"},
-                  {label:"Income", val:`KES ${fmt(drillMonth?.income||0)}`,                                     color:"#00C853"},
-                  {label:"Net",    val:`${(drillMonth?.net||0)>=0?"+":"−"} KES ${fmt(drillMonth?.net||0)}`,    color:(drillMonth?.net||0)>=0?"#00C853":"#F72585"},
+                  {label:"Spent",  val:`KES ${fmt(drillMonth?.spend||0)}`,color:"#F72585"},
+                  {label:"Income", val:`KES ${fmt(drillMonth?.income||0)}`,color:"#00C853"},
+                  {label:"Net",    val:`${(drillMonth?.net||0)>=0?"+":"−"} KES ${fmt(drillMonth?.net||0)}`,color:(drillMonth?.net||0)>=0?"#00C853":"#F72585"},
                 ].map(s=>(
                   <div key={s.label} className="card" style={{padding:"12px 14px",flex:1}}>
                     <div style={{fontSize:9,color:"#94A3B8",fontWeight:700,letterSpacing:"0.1em",textTransform:"uppercase"}}>{s.label}</div>
@@ -395,7 +396,6 @@ export default function App() {
                   );
                 })}
               </div>
-              {/* vs previous month */}
               {(()=>{
                 const idx=monthSummaries.findIndex(m=>m.year===selectedMonth.year&&m.month===selectedMonth.month);
                 const prev=monthSummaries[idx+1];
@@ -484,8 +484,11 @@ export default function App() {
             <div style={{fontFamily:"'Syne',sans-serif",fontSize:24,fontWeight:800,marginBottom:6}}>Paste M-PESA SMS</div>
             <div style={{fontSize:13,color:"#64748B",fontWeight:500,marginBottom:20}}>Copy confirmation messages and paste below.</div>
             <div style={{background:"#F0F9FF",border:"2px solid #DBEAFE",borderRadius:14,padding:"14px",marginBottom:16}}>
-              <div style={{fontSize:11,fontWeight:700,color:BLUE,marginBottom:8}}>💡 Example format</div>
-              <div style={{fontSize:11,color:"#64748B",fontFamily:"monospace",lineHeight:1.6}}>RBA12HX3Y9 Confirmed. KES 4,000 sent<br/>to JOHN DOE 0712345678 on 27/3/26<br/>at 2:14 PM. New M-PESA balance is<br/>KES 28,491.32.</div>
+              <div style={{fontSize:11,fontWeight:700,color:BLUE,marginBottom:8}}>💡 Supported formats</div>
+              <div style={{fontSize:11,color:"#64748B",fontFamily:"monospace",lineHeight:1.8}}>
+                UD22IBFH00 Confirmed. Ksh4,960.00 paid to THE FIG & OLIVE 1-CAFE. on 2/4/26 at 4:32 PM...<br/>
+                RBA12HX3Y9 Confirmed. KES 4,000 sent to JOHN DOE 0712345678 on 27/3/26...
+              </div>
             </div>
             <textarea placeholder="Paste your M-PESA messages here..." value={smsText} onChange={e=>setSmsText(e.target.value)} style={{...inp,height:200,resize:"vertical",lineHeight:1.6,padding:"14px"}}/>
             <button className="primary-btn" onClick={handleSmsParse} disabled={!smsText.trim()}>Parse Messages →</button>
